@@ -1,0 +1,93 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cohort Studio · Studio Labs</title>
+<style>
+:root{--a:#cfacff;--line:#30363f;color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 80% -25%,color-mix(in srgb,var(--a) 15%,#0b1017),transparent 61%),#0b1017;color:#eff2f6;font:15px/1.5 system-ui}
+main{max-width:1220px;margin:auto;padding:0 4% 36px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:22px 0;border-bottom:1px solid var(--line);margin-bottom:34px}strong{font-size:18px;letter-spacing:-.7px}
+i{color:var(--a);font-style:normal}a{color:var(--a);text-decoration:none}
+small,label,footer,.tag{font:12px/1.5 monospace;letter-spacing:.7px;text-transform:uppercase;color:#a9b5c5}
+.tag{color:var(--a)}h1{font-size:clamp(42px,6vw,72px);line-height:1;letter-spacing:-.06em;margin:13px 0}
+p{color:#b3bfce;margin:10px 0 24px}section{display:grid;grid-template-columns:minmax(270px,32%) 1fr;gap:18px}
+article,aside,.tile{border:1px solid var(--line);border-radius:18px;background:#141a23;padding:22px;min-width:0}
+label{display:block;margin:16px 0 6px}input,select,button,textarea{width:100%;padding:11px;border:1px solid #39434f;border-radius:9px;background:#0c1119;color:#eef2fb;font:14px system-ui}
+textarea{font:13px/1.5 monospace;resize:vertical}button{cursor:pointer;margin-top:16px;background:var(--a);color:#08141a;font-weight:700;padding:13px}button:hover{filter:brightness(1.1)}button:disabled{opacity:.6}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:24px}
+.tile{padding:14px;background:#0e141c;border-radius:12px;overflow-wrap:anywhere}
+b{display:block;font-size:clamp(20px,2.5vw,34px);letter-spacing:-.05em;margin-top:5px}
+.tile:first-child b{color:var(--a)}svg{display:block;width:100%;margin:12px 0}
+.scroll{overflow:auto;max-height:360px}table{width:100%;border-collapse:collapse;font:13px monospace;text-align:right}
+th,td{padding:11px 8px;border-bottom:1px solid #273140;white-space:nowrap}th{color:#aab7c9}td:first-child,th:first-child{text-align:left}
+footer{margin-top:22px;flex-wrap:wrap}.error{color:#ffb592;overflow-wrap:anywhere}
+details{margin-top:14px;color:#abbbce}summary{cursor:pointer}pre{overflow:auto;max-height:330px;font:13px/1.5 monospace;background:#090f17;padding:14px;border-radius:10px}
+#note{font-size:13px;margin:14px 0 0}.bar{height:9px;background:#27303f;border-radius:20px;margin:6px 0 17px}.bar div{background:var(--a);height:100%;border-radius:20px}
+@media(max-width:780px){section{grid-template-columns:1fr}.tile{padding:9px}.grid{gap:6px}aside,article{padding:15px}small{font-size:10px}header{margin-bottom:20px}}
+</style>
+<main><header><strong><i>◩</i> Studio Labs</strong><small>VARUNSHARMA06　 /　 SERIES 02</small></header>
+<div class=tag>02　 /　 SQLite · customer analytics</div><h1>Cohort Studio</h1><p>Follow repeat purchases across eight monthly cohorts. Edit the SQL and rerun it on a fresh database.</p>
+<section><article><div class=row><strong>Controls</strong><a href="" id=reset>Reset ↻</a></div><label for=mode>Query preset</label><select id=mode><option>Retention triangle</option><option>Monthly revenue</option><option>Top customers</option></select><label for=query>SQLite query</label><textarea id=query rows=12 spellcheck=false></textarea>
+<button id=go>Run SQL ↗</button><p id=note role=status>Preparing workspace…</p></article>
+<aside id=out aria-live=polite>Loading example…</aside></section>
+<details><summary>Schema &amp; data dictionary</summary><p>orders(customer_id, month_id, amount) · one row per purchase in USD. months(month_id) · 1–8 represent January to August 2025. Cohort is the first purchase month. Empty future cells have no observation.</p></details>
+<footer><span>SQLite · WebAssembly · synthetic purchases</span><a href="https://github.com/Varunsharma06/cohort-sql">Source on GitHub ↗</a></footer></main>
+<script>
+const $=id=>document.getElementById(id),out=$('out'),note=$('note'),go=$('go')
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const num=n=>n.toLocaleString('en-US',{maximumFractionDigits:1})
+function kpis(data){return '<div class=grid>'+data.map(([a,b])=>'<div class=tile><small>'+esc(a)+'</small><b>'+esc(b)+'</b></div>').join('')+'</div>'}
+function table(headers,rows){return '<div class=scroll><table><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x??'—')+'</td>').join('')+'</tr>').join('')+'</table></div>'}
+function fail(e){out.innerHTML='<div class=error>'+esc(e.message||e)+'</div>';note.textContent='Check your inputs and retry.';go.disabled=false}
+function save(name,text){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+const original="WITH activity AS (\n  SELECT DISTINCT customer_id, month_id FROM orders\n), first_seen AS (\n  SELECT customer_id, month_id,\n    MIN(month_id) OVER (PARTITION BY customer_id) AS cohort\n  FROM activity\n), counts AS (\n  SELECT cohort, month_id - cohort AS age, COUNT(*) AS buyers\n  FROM first_seen GROUP BY cohort, age\n), grid AS (\n  SELECT c.cohort, c.buyers AS size, m.month_id - c.cohort AS age\n  FROM counts c JOIN months m ON m.month_id >= c.cohort\n  WHERE c.age = 0\n)\nSELECT printf('2025-%02d', g.cohort) AS cohort,\n  g.size, g.age, COALESCE(c.buyers, 0) AS active,\n  ROUND(100.0 * COALESCE(c.buyers, 0) / g.size, 1) AS retention\nFROM grid g LEFT JOIN counts c USING (cohort, age)\nORDER BY g.cohort, g.age;\n"
+const presets=[original,'SELECT month_id, COUNT(DISTINCT customer_id) AS customers, SUM(amount) AS revenue FROM orders GROUP BY month_id;', 'SELECT customer_id, SUM(amount) AS spend, COUNT(*) AS purchases FROM orders GROUP BY customer_id ORDER BY spend DESC LIMIT 15;']
+$('query').value=original
+$('mode').onchange=()=>{$('query').value=presets[$('mode').selectedIndex];run()}
+function workerCode(){
+ const root='https://cdn.jsdelivr.net/npm/sql.js@1.13.0/dist/'
+ self.onmessage=async e=>{
+ try{
+ importScripts(root+'sql-wasm.js')
+ const SQL=await initSqlJs({locateFile:f=>root+f}),db=new SQL.Database()
+ db.run('CREATE TABLE orders(customer_id INTEGER,month_id INTEGER,amount INTEGER); CREATE TABLE months(month_id INTEGER);')
+ let seed=41,rand=()=>((seed=seed*16807%2147483647)/2147483647)
+ for(let m=1;m<=8;m++){
+  db.run('INSERT INTO months VALUES (?)',[m])
+  for(let j=0;j<41+m*4;j++)for(let t=m;t<=8;t++){
+   if(t===m||rand()<.79*Math.pow(.78,t-m)){
+    let n=rand()<.23?2:1
+    for(let k=0;k<n;k++)db.run('INSERT INTO orders VALUES(?,?,?)',[1000*m+j,t,20+Math.floor(rand()*151)])
+   }
+  }
+ }
+ db.run('PRAGMA query_only=ON')
+ const stmt=db.prepare(e.data),columns=stmt.getColumnNames(),values=[]
+ while(values.length<501&&stmt.step())values.push(stmt.get())
+ self.postMessage({columns,values})
+ }catch(err){self.postMessage({error:String(err)})}
+ }
+}
+function run(){
+ go.disabled=true;note.textContent='Starting SQLite…'
+ const url=URL.createObjectURL(new Blob(['('+workerCode.toString()+')()'],{type:'text/javascript'}))
+ const worker=new Worker(url)
+ const done=()=>{clearTimeout(timer);worker.terminate();URL.revokeObjectURL(url);go.disabled=false}
+ const timer=setTimeout(()=>{done();fail('Query timed out. Try again with fewer rows.')},30000)
+ worker.onerror=()=>{done();fail('Could not start SQLite. Reload with an internet connection.')}
+ worker.onmessage=({data})=>{
+ done()
+ if(data.error)return fail(data.error)
+ const {columns,values}=data,rows=values.slice(0,500)
+ if($('query').value.trim()===original.trim()&&columns.length===5&&rows.length===36){
+ let first=rows.filter(r=>r[2]===0),next=rows.filter(r=>r[2]===1),sum=(a,j)=>a.reduce((s,r)=>s+r[j],0)
+ out.innerHTML=kpis([['Customers',sum(first,1)],['Cohorts',first.length],['M1 retained',num(100*sum(next,3)/sum(next,1))+'%']])+'<small>Retention % · months since first order</small><div class=scroll><table><tr><th>Start</th>'+first.map((_,i)=>'<th>M'+i+'</th>').join('')+'</tr>'+first.map(r=>'<tr><td>'+r[0]+'</td>'+rows.filter(v=>v[0]===r[0]).map(v=>'<td style="background:rgba(163,109,240,'+(.08+.008*v[4])+')">'+v[4]+'</td>').join('')+'</tr>').join('')+'</table></div><p>Blank cells are future periods. M1 excludes the latest cohort.</p>'
+ }else out.innerHTML='<p>Query result · '+rows.length+' rows shown</p>'+table(columns,rows)
+ out.innerHTML+='<button id=export>Export results · JSON</button>'
+ $('export').onclick=()=>save('results.json',JSON.stringify({columns,rows},null,2))
+ note.textContent='SQLite ready · '+(values.length>500?'first 500 rows':'one statement per run')
+ }
+ worker.postMessage($('query').value)
+}
+go.onclick=run;run()
+
+</script></html>
